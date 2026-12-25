@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Residual Microbatch v3.1: short sequences that re-inject the residual regime.
+Residual Microbatch v3.2: short sequences that re-inject the residual regime.
 
 Residual token id is appended as an id (not decimal text). Optional prefix-length sweep
 for prefix-survivability training (short prefix without losing concentration).

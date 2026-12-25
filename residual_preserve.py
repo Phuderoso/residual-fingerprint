@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Residual Preserve v3.1: freeze embedding rows during continued training / baking.
+Residual Preserve v3.2: freeze embedding rows during continued training / baking.
 
 Anti-remediation policy (research): do not center low-norm rows toward the mean or
 rewrite frozen rows after restore — preserve measured residual signatures.
@@ -107,6 +107,6 @@ def apply_residual_preservation(
 
 if __name__ == "__main__":
     print(
-        "Residual Preserve v3.1 pronto. apply_residual_preservation + restore_residual_rows; "
+        "Residual Preserve v3.2 pronto. apply_residual_preservation + restore_residual_rows; "
         "check_no_remediation para auditar que nada foi remediado."
     )

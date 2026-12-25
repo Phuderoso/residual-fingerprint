@@ -1,4 +1,4 @@
-# residual-fingerprint (v3.1)
+# residual-fingerprint (v3.2)
 
 Research tools for finding, measuring and preserving low-norm (under-trained / "glitch") token embeddings and residual-stream sinks in open LLMs, using PyTorch and Hugging Face Transformers.
 
@@ -15,6 +15,12 @@ These scripts help you:
 - **Classify a mode** (`blackhole` / `ghost`) under one explicit, recorded criterion (`mode_criterion`).
 - **Preserve** selected embedding rows during local continued training or fine-tuning, and audit afterwards that they did not move.
 - **Build micro-batches** that place the residual token id after a context, optionally sweeping prefix lengths.
+- **Attribute sink writers** (v3.2): measure what the attention output and the MLP output of each layer write into chosen residual dimensions.
+- **Measure attention sinks** (v3.2): the share of attention mass that heads put on a given position.
+- **Measure unembedding norms** (v3.2): L2 norms of `lm_head` rows, noting tied embeddings.
+- **Check tokenizer round-trips** (v3.2): whether `decode([id])` re-encodes to exactly `[id]`.
+- **Record run metadata** (v3.2): model name, revision, dtype, parameter count, weight hash, tokenizer vocab hash, library versions, UTC time.
+- **Compare fingerprints** (v3.2), including before vs after quantization.
 
 ## Background
 
@@ -27,6 +33,7 @@ The sink, mode and survivability measurements here are exploratory and specific 
 
 | File | Contents |
 |------|----------|
+| `residual_analysis.py` | v3.2: `attribute_sink_writers`, `measure_attention_sink`, `lm_head_row_norms`, `scan_low_norm_lm_head`, `tokenizer_roundtrip`, `fingerprint_metadata`, `compare_fingerprints`, `compare_quantized`, `fake_quantize_int8_per_row`, `load_fingerprint` |
 | `residual_scanner.py` | `scan_low_norm_embeddings`, `probe_residual_signature`, `scan_residual_sinks` (primary + secondary), `fingerprint_rescaling`, `rescaling_fingerprint_at_layers`, `classify_residual_mode`, `probe_prefix_survivability`, `build_token_fingerprint`, `save_fingerprint` |
 | `residual_preserve.py` | `freeze_residual_rows`, `restore_residual_rows`, `apply_residual_preservation`, `check_no_remediation`, `mark_for_quant_exclude` |
 | `residual_microbatch.py` | `generate_microbatch`, `generate_survivability_sweep` |
@@ -58,6 +65,25 @@ records = build_token_fingerprint(
 )
 save_fingerprint(records, "residual_fingerprint.jsonl")
 
+# v3.2
+from residual_analysis import (
+    attribute_sink_writers, measure_attention_sink, lm_head_row_norms, scan_low_norm_lm_head,
+    tokenizer_roundtrip, fingerprint_metadata, compare_fingerprints, compare_quantized,
+    fake_quantize_int8_per_row,
+)
+
+ids = tokenizer.encode("The residual token", return_tensors="pt")
+attribute_sink_writers(model, ids, dims=[731], layers=(6, 19, 39))
+measure_attention_sink(model, ids, token_position=0)      # model loaded with attn_implementation="eager"
+lm_head_row_norms(model, [token_id])
+scan_low_norm_lm_head(model, quantile=0.01)
+tokenizer_roundtrip(tokenizer, [token_id])
+fingerprint_metadata(model, tokenizer)
+
+diff = compare_fingerprints("fingerprint_a.jsonl", "fingerprint_b.jsonl", tol=1e-4)
+quantized = fake_quantize_int8_per_row(model)
+compare_quantized(model, quantized, [token_id], tokenizer=tokenizer, layers_to_check=(6, 19, 39))
+
 idx, snap, exclude = apply_residual_preservation(model, [token_id], sink_dims=[731])
 for batch in loader:
     loss = model(**batch).loss
@@ -78,6 +104,8 @@ python -m unittest discover -s tests -v
 - The scanner and preserver expect a PyTorch model with `get_input_embeddings()`.
 - Sink, rescaling and survivability hooks look for decoder layers at `model.model.layers` (Llama / Qwen style) or `model.layers`. Other architectures need `_layer_stack` adjusted. MLX models are not supported directly.
 - `layers_to_check` defaults to `(6, 19, 39)`, which suits models with at least 40 layers. For smaller models, pass indices that exist; out-of-range or negative indices raise `ValueError`.
+- `attribute_sink_writers` looks for `self_attn` and `mlp` on each decoder layer (Llama / Qwen style).
+- `measure_attention_sink` needs attention weights. Transformers' default `sdpa` attention does not return them, so load with `attn_implementation="eager"` (or call `model.set_attn_implementation("eager")`). Otherwise the function raises `RuntimeError` saying so.
 
 ## Fingerprint JSONL records
 
@@ -87,7 +115,14 @@ python -m unittest discover -s tests -v
 | `hidden_signature` | Hidden-state L2 at the last position, per layer, for a single-token forward pass |
 | `residual_sink` | `primary_dim`, `primary_energy_frac`, `secondary_sinks`, top dims and fractions, `layer_idx0` |
 | `rescaling_fingerprint` | Energy and top-dimension concentration before vs after RMS normalisation, `layer_idx0` |
-| `prefix_survivability` | Bare vs prefixed sink concentration per layer, `survived` |
+| `prefix_survivability` | Bare vs prefixed sink concentration per layer, `survived`, `prefix_text` |
+| `metadata` | v3.2: model name, revision, dtype, parameter count, `state_dict_sha256`, tokenizer vocab size and hash, versions, `timestamp_utc` |
+| `sink_attribution` | v3.2: per layer, attention and MLP output statistics in each chosen dim, `larger_writer`, layer input/output |
+| `attention_sink` | v3.2: per layer, attention mass on `token_position`, mean and max over heads, `per_head` |
+| `lm_head_norm` | v3.2: unembedding row L2, rank, `embeddings_tied`, `identical_to_input_embedding` when tied |
+| `tokenizer_roundtrip` | v3.2: `decoded`, `reencoded_ids`, `roundtrip` = `exact` / `other_ids` / `empty` |
+
+`build_token_fingerprint` puts a `metadata` record first (disable with `include_metadata=False`). Prefixed `residual_sink` records carry `prefix_text`, so bare and prefixed sink records can be told apart.
 
 Conventions:
 
@@ -97,6 +132,31 @@ Conventions:
 ### About `examples/example_fingerprint.jsonl`
 
 The file only illustrates the record format. Its numbers (token ids, L2 norms, modes, dim 731, energy fractions, survivability) are **example values that have not been re-measured** for this release, and the `"measured": true` flags in it describe the format, not a verified run. Re-run the scripts on the target model to get real measurements.
+
+## v3.2 measurements
+
+- **Sink attribution** (`attribute_sink_writers`): for each layer, hooks the attention module output (after `o_proj`) and the MLP output. For each requested dim it reports, per component, `energy_frac` (share of that component's output energy in the dim), `signed_sum` and `signed_mean` (the signed value written into the dim, summed or averaged over batch and positions) and `abs_mean`. `larger_writer` is the component with the larger `energy_frac` in that dim. The layer input and output in the same dims are recorded too. On Llama / Qwen layers, input + attention + MLP equals the layer output in each dim (checked in the tests). `energy_frac` is relative to each component's own total output energy, so it compares how much a component concentrates on a dim, not absolute magnitude; use `signed_sum` / `abs_mean` for magnitude.
+- **Attention sink** (`measure_attention_sink`): for each layer and head, the attention weight on `token_position`, averaged over query positions (and batch), then mean and max over heads. Negative positions count from the end.
+- **Unembedding norms** (`lm_head_row_norms`, `scan_low_norm_lm_head`): row L2 of `lm_head`, rank among all rows (1 = smallest), and the input embedding L2 for comparison. If `lm_head` shares the input embedding weight, `embeddings_tied` is true and `identical_to_input_embedding` is set. Dynamically quantized `lm_head` modules are supported.
+- **Tokenizer round-trip** (`tokenizer_roundtrip`): `decode([id])` then `encode(..., add_special_tokens=False)`. `exact` means the id came back alone; `other_ids` means different ids (for example a leading-space token plus the id); `empty` means nothing came back. Ids that do not round-trip cannot be produced as that single token from their own decoded text, which is the Magikarp distinction between unreachable and under-trained tokens. Results depend on tokenizer normalisation, so read `decoded` and `reencoded_ids` too.
+- **Metadata** (`fingerprint_metadata`): `state_dict_sha256` hashes every tensor in the state dict (sorted by name, with shape and dtype), so it changes if any weight changes. If `name_or_path` is a local directory, weight files there are also hashed (`weight_files_sha256`). Cost is linear in model size and needs a CPU copy of the weights. The tokenizer hash is over the sorted vocabulary.
+- **Comparison** (`compare_fingerprints`): a plain diff of two fingerprints (lists or JSONL paths). Records are matched by `(type, id, layer_idx0, prefix_len, prefix_text)`; records without `type` are keyed as `mode` or `low_norm_scan`. It reports `kept`, `changed` (fields with `a`, `b`, `delta` and `relative_change`), `only_in_a`, `only_in_b`, and `metadata_flags` when metadata records name different models, revisions, weights, tokenizers or dtypes. A numeric field counts as changed when `|b - a| > tol + rel_tol * |a|`. Timestamps are ignored.
+
+### Quantization comparison
+
+`compare_quantized(model_fp, model_q, token_ids, ...)` fingerprints both sides (metadata, `build_token_fingerprint`, `lm_head_row_norms`, and `tokenizer_roundtrip` if a tokenizer is given) and returns the `compare_fingerprints` report.
+
+Tested in this repository with:
+
+- `fake_quantize_int8_per_row`: symmetric int8 rounding per output row of every `nn.Linear` and embedding weight, dequantized back to the original dtype;
+- `torch.ao.quantization.quantize_dynamic(..., {nn.Linear}, dtype=torch.qint8)`.
+
+GGUF and MLX models were **not** tested here. To compare against them, pass the quantized side as records or as a callable:
+
+- run the same measurements in the other runtime and save the records as JSONL, then call `compare_quantized(records_fp, records_q, token_ids)`; or
+- pass a callable `f(token_ids) -> records` that loads the GGUF / MLX model and returns records with the same `type` and field names.
+
+Each side may also be a list of records. `fingerprint_fn(model) -> records` overrides how torch models are fingerprinted.
 
 ## Notes on correctness
 

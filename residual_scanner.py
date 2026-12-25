@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Residual Scanner v3.1: low-norm embeddings, residual sinks (primary + secondary),
+Residual Scanner v3.2: low-norm embeddings, residual sinks (primary + secondary),
 prefix survivability, rescaling fingerprints, mode classification.
 
 Measured phenomena: low L2 embeddings, residual-stream energy concentration (e.g. dim 731),
@@ -305,6 +305,7 @@ def probe_prefix_survivability(
     layers_to_check: Iterable[int] = (6, 19, 39),
     concentration_ratio_min: float = 0.65,
     device=None,
+    prefix_text: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Compare residual-sink concentration with bare token vs prefix + token.
@@ -343,6 +344,7 @@ def probe_prefix_survivability(
         "id": int(token_id),
         "prefix_len": len(prefix_ids),
         "concentration_ratio_min": concentration_ratio_min,
+        "prefix_text": prefix_text,
         "survived": survived_all,
         "per_layer": per_layer,
         "measured": True,
@@ -358,13 +360,19 @@ def build_token_fingerprint(
     mode_criterion: str = "entropy_last_logits",
     layers_to_check: Iterable[int] = (6, 19, 39),
     device=None,
+    include_metadata: bool = True,
+    revision: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
     """
-    One token: mode record, signature probe, sinks on single-token input,
-    optional rescaling + prefix survivability when tokenizer / prefixes given.
+    One token: optional metadata record (v3.2), mode record, signature probe, sinks on
+    single-token input, optional rescaling + prefix survivability when tokenizer / prefixes given.
+    Prefixed residual_sink records carry prefix_text so they can be told apart from bare ones.
     """
     device = device or next(model.parameters()).device
     records: List[Dict[str, Any]] = []
+    if include_metadata:
+        from residual_analysis import fingerprint_metadata  # lazy import: residual_analysis imports this module
+        records.append(fingerprint_metadata(model, tokenizer, revision=revision))
 
     mode_rec = classify_residual_mode(model, token_id, mode_criterion=mode_criterion, device=device)
     records.append(mode_rec)
@@ -390,12 +398,13 @@ def build_token_fingerprint(
                     prefix_ids,
                     layers_to_check=layers_to_check,
                     device=device,
+                    prefix_text=pt,
                 )
             )
             prefixed = torch.tensor([prefix_ids + [token_id]], device=device)
-            records.extend(
-                scan_residual_sinks(model, prefixed, layers_to_check=layers_to_check)
-            )
+            for r in scan_residual_sinks(model, prefixed, layers_to_check=layers_to_check):
+                r["prefix_text"] = pt
+                records.append(r)
     return records
 
 
@@ -408,7 +417,7 @@ def save_fingerprint(records: List[Dict], path: str = "residual_fingerprint.json
 
 if __name__ == "__main__":
     print(
-        "Residual Scanner v3.1 pronto. Funções: scan_low_norm_embeddings, "
+        "Residual Scanner v3.2 pronto. Funções: scan_low_norm_embeddings, "
         "probe_residual_signature, scan_residual_sinks (primary + secondary), "
         "fingerprint_rescaling / rescaling_fingerprint_at_layers, "
         "classify_residual_mode, probe_prefix_survivability, build_token_fingerprint."

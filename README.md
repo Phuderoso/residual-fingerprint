@@ -108,6 +108,10 @@ The file only illustrates the record format. Its numbers (token ids, L2 norms, m
 
 When studying these tokens, avoid "fixing" them as a side effect: do not re-centre low-norm rows toward the mean, and do not replace the residual id with its decimal text in training data. Use `check_no_remediation` after training steps to confirm the frozen rows still match the snapshot.
 
+## Links
+
+- Hugging Face dataset (record format and example records): https://huggingface.co/datasets/Phuderoso/residual-fingerprint
+
 ## License
 
 Apache-2.0. See [LICENSE](LICENSE).

@@ -1,0 +1,6 @@
+{"id": 127572, "l2": 0.00081, "mode": "blackhole", "mode_criterion": "entropy_last_logits", "entropy_last_logits": 9.2, "entropy_threshold": 8.0, "layer_idx0": true, "note": "norma quase zero, atrator de alta entropia"}
+{"id": 83971, "l2": 0.02344, "mode": "blackhole", "mode_criterion": "entropy_last_logits", "layer_idx0": true, "note": "norma baixa, caminho do residual sink"}
+{"id": 88372, "l2": 0.04443, "mode": "ghost", "mode_criterion": "entropy_last_logits", "layer_idx0": true, "note": "norma baixa, atrator concentrado"}
+{"type": "residual_sink", "layer_idx0": 7, "primary_dim": 731, "primary_energy_frac": 0.9, "dims": [731, 412, 88], "energy_frac": [0.9, 0.38, 0.12], "secondary_sinks": [{"dim": 412, "energy_frac": 0.38}], "measured": true, "note": "camada índice 0; secundários >= 35% da fração primária"}
+{"type": "rescaling_fingerprint", "layer_idx0": 7, "primary_frac_before": 0.9, "primary_frac_after": 0.85, "primary_dim_before": 731, "primary_dim_after": 731, "measured": true}
+{"type": "prefix_survivability", "id": 127572, "prefix_len": 4, "concentration_ratio_min": 0.65, "survived": true, "measured": true}
